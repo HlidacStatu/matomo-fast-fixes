@@ -66,9 +66,11 @@ the old stack without restoring anything. Tracking data written in the
 meantime is kept.
 
 When the switch succeeds, the script points `.env` at the tracked lines
-(`ghcr.io/hlidacstatu/matomo:5`, `mariadb:<running major.minor>`,
+(`ghcr.io/hlidacstatu/matomo:<running major>`, `mariadb:<running major.minor>`,
 `redis:8-alpine`, ...). The next `matomo-update.sh` run (systemd timer)
-upgrades to them with its own backup, verification and rollback.
+upgrades to them with its own backup, verification and rollback. The Matomo
+major version does not change: upgrading 5 to 6 is a separate step after the
+migration (see "Upgrading to a new Matomo major version" in README.md).
 
 If the registry has no image of the running Matomo version, the switch uses
 the tracked image and therefore also upgrades Matomo. The plan prints a
@@ -278,6 +280,7 @@ Edit `.env`:
 |---|---|
 | `COMPOSE_PROJECT_NAME` | the `NAME` from step 0 (e.g. `matomo`) |
 | `MATOMO_DB_DIR`, `MATOMO_WEB_DIR`, `MATOMO_GEOIP_DIR` | the old bind mount sources (`/data/matomo/db`, `/data/matomo/web`, `/data/matomo/geoip-updater`) |
+| `MATOMO_IMAGE` | `ghcr.io/hlidacstatu/matomo:<major>` of the running Matomo (e.g. `:5`; the example tracks `:6`) |
 | `MARIADB_IMAGE` | `mariadb:<major.minor>` of the running server (`SELECT VERSION()`), so the data directory is not upgraded during the migration |
 | `MYSQL_DATABASE`, `MYSQL_USER`, `MYSQL_PASSWORD` | exactly the values from the old `docker-compose.yml` |
 | `TZ` | your timezone, e.g. `Europe/Prague` (the old file passed an empty `TZ` from the shell) |
@@ -293,7 +296,7 @@ docker compose pull
 ```
 
 If `pull` fails with `denied` or `unauthorized`, check that `MATOMO_IMAGE` in
-`.env` is spelled exactly `ghcr.io/hlidacstatu/matomo:5` (lowercase).
+`.env` is spelled exactly like `ghcr.io/hlidacstatu/matomo:5` (lowercase).
 
 Never run `docker compose up` in `.new`: it uses the same project name as the
 running stack and would replace its containers before the backup is taken.

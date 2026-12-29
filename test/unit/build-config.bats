@@ -45,10 +45,21 @@ setup() {
 }
 
 @test "rejects a version outside the tracked major" {
-  sed -i.bak -e 's/^MATOMO_VERSION=.*/MATOMO_VERSION=6.0.0/' "$CONFIG"
+  sed -i.bak -e 's/^MATOMO_VERSION=.*/MATOMO_VERSION=7.0.0/' -e 's/^MATOMO_MAJOR=.*/MATOMO_MAJOR=6/' "$CONFIG"
   run "$SCRIPT" "$CONFIG"
   [ "$status" -ne 0 ]
   [[ "$output" == *"outside MATOMO_MAJOR"* ]]
+}
+
+@test "the version to upgrade from must be a stable release of an older major" {
+  sed -i.bak -e 's/^MATOMO_UPGRADE_FROM_VERSION=.*/MATOMO_UPGRADE_FROM_VERSION=6.0.0/' -e 's/^MATOMO_MAJOR=.*/MATOMO_MAJOR=6/' "$CONFIG"
+  run "$SCRIPT" "$CONFIG"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"not older than MATOMO_MAJOR"* ]]
+  sed -i.bak -e 's/^MATOMO_UPGRADE_FROM_VERSION=.*/MATOMO_UPGRADE_FROM_VERSION=5.14.4-rc1/' "$CONFIG"
+  run "$SCRIPT" "$CONFIG"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"not a stable version"* ]]
 }
 
 @test "rejects a pre-release version" {

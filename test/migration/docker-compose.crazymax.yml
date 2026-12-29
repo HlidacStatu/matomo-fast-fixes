@@ -1,5 +1,7 @@
 # Old stack as deployed from the crazymax example (the user's production
-# file). /data/matomo is replaced by the test's data directory.
+# file). /data/matomo is replaced by the test's data directory. Matomo is pinned
+# to MATOMO_UPGRADE_FROM_VERSION of build.config: the migration does not change
+# the major version and `latest` will move to Matomo 6.
 version: "3.5"
 
 services:
@@ -41,7 +43,7 @@ services:
     restart: always
 
   matomo:
-    image: crazymax/matomo:latest
+    image: crazymax/matomo:5.14.4
     depends_on:
       - db
       - redis
@@ -60,7 +62,7 @@ services:
     restart: always
 
   cron:
-    image: crazymax/matomo:latest
+    image: crazymax/matomo:5.14.4
     depends_on:
       - matomo
     volumes:

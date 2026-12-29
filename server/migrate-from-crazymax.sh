@@ -604,6 +604,9 @@ fill_defaults_from_example() {
   for key in REDIS_IMAGE MSMTPD_IMAGE GEOIP_UPDATER_IMAGE MATOMO_IMAGE; do
     FINAL_IMAGES[$key]=$(env_file_value "$ENV_EXAMPLE" "$key") || fail config_invalid "$key missing in .env.example"
   done
+  # Stay on the running major line: a major upgrade is a separate, deliberate
+  # step (README.md), not something the first timer run does by itself.
+  FINAL_IMAGES[MATOMO_IMAGE]="$(image_repository "${FINAL_IMAGES[MATOMO_IMAGE]}"):${OLD_MATOMO_VERSION%%.*}"
   [[ -z $MATOMO_IMAGE_OVERRIDE ]] || FINAL_IMAGES[MATOMO_IMAGE]=$MATOMO_IMAGE_OVERRIDE
   # The database stays on the release line it runs now.
   FINAL_IMAGES[MARIADB_IMAGE]="mariadb:$(cut -d. -f1-2 <<<"$OLD_DB_VERSION")"
@@ -1073,7 +1076,9 @@ Migration finished
   migration log:    $LOG_FILE
 
 Recommended follow-up (see MIGRATION.md): set a MariaDB root password,
-move to a newer MariaDB LTS in a separate maintenance window.
+move to a newer MariaDB LTS in a separate maintenance window, and move to the
+current Matomo major version (.env tracks ${FINAL_IMAGES[MATOMO_IMAGE]}, new
+installations $(env_file_value "$ENV_EXAMPLE" MATOMO_IMAGE); see README.md).
 EOF
 }
 

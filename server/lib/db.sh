@@ -33,6 +33,23 @@ MYSQL_PWD="${MARIADB_PASSWORD:-$MYSQL_PASSWORD}" exec "$dump" \
   --single-transaction --quick --add-drop-database \
   -u"${MARIADB_USER:-$MYSQL_USER}" --databases "${MARIADB_DATABASE:-$MYSQL_DATABASE}"'
 
+# Shell snippet run in a MariaDB image (no server needed): prints the server
+# version line, e.g. "mariadbd  Ver 10.11.14-MariaDB-ubu2204 for ...".
+# shellcheck disable=SC2016,SC2034
+DB_VERSION_SNIPPET='server=mariadbd; command -v mariadbd >/dev/null 2>&1 || server=mysqld; exec "$server" --version'
+
+# PHP run in a Matomo image with DB_VERSION_SNIPPET's output as argument:
+# fails when that Matomo release does not support the database version. The
+# minimum comes from the release itself, so it is not repeated here.
+# shellcheck disable=SC2016,SC2034
+DB_SUPPORTED_PHP='
+define("PIWIK_INCLUDE_PATH", "/var/www/matomo");
+require PIWIK_INCLUDE_PATH . "/vendor/autoload.php";
+if (!preg_match("/\\d+\\.\\d+(\\.\\d+)?/", $argv[1], $m)) { echo "cannot parse the database version"; exit(1); }
+$schema = stripos($argv[1], "mariadb") !== false ? new \Piwik\Db\Schema\Mariadb() : new \Piwik\Db\Schema\Mysql();
+$minimum = $schema->getMinimumSupportedVersion();
+if (version_compare($m[0], $minimum, "<")) { echo "database $m[0] is older than the required $minimum"; exit(1); }'
+
 # db_restore_needed PRE_FINGERPRINT POST_FINGERPRINT SAME_MATOMO_VERSION(true|false)
 # Succeeds when a rollback must restore the dump: always after a Matomo
 # version change (its migrations may have changed data or been interrupted

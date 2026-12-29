@@ -1,0 +1,8 @@
+{
+  "name": "ItOldPlugin",
+  "description": "Test fixture: a third-party plugin that supports only Matomo 5.",
+  "version": "1.0.0",
+  "require": {
+    "matomo": ">=5.0.0,<6.0.0-b1"
+  }
+}
