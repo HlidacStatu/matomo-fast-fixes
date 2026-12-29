@@ -15,6 +15,11 @@ variables), but rebuilt automatically:
 Image: `ghcr.io/hlidacstatu/matomo` with tags `6.0.1`, `6.0`, `6`, `latest`
 and an immutable `6.0.1-<date>.<run>` per build. Servers track `:6`.
 
+**Supported version: Matomo 6** (needs MariaDB 10.6+ or MySQL 8.0+). Matomo 5
+is no longer built; the upgrade from 5 is tested in CI on an installed Matomo
+with data, see
+[Upgrading to a new Matomo major version](#upgrading-to-a-new-matomo-major-version).
+
 ## How it works
 
 ```
