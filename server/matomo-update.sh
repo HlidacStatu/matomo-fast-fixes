@@ -5,6 +5,8 @@
 # It is a no-op unless `docker compose pull` brings a new image for at least
 # one service. When something changed:
 #
+#   0. a new Matomo image is refused (exit 2, nothing changed) when it does
+#      not support the MariaDB version of the stack,
 #   1. a database dump and a tarball of Matomo's /data/config are taken
 #      (only when the app, cron or db image changed),
 #   2. the cron sidecar is stopped so archiving does not run during migrations,
@@ -44,6 +46,8 @@ REQUIRED_CONFIG=(
 REQUIRED_COMMANDS=(docker jq flock gzip curl find setsid)
 # Standard OCI label set by the image build to the Matomo version.
 VERSION_LABEL=org.opencontainers.image.version
+# Installer page inside the app container (port set by the image, see Dockerfile).
+INSTALLER_URL=http://127.0.0.1:8000/index.php
 
 RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)-$$"
 # One JSON line per event on stdout (journald).
@@ -282,6 +286,26 @@ restore_tags() {
   done
 }
 
+# Refuses a Matomo image that does not support the database of the stack
+# (Matomo 6 needs MariaDB 10.6). core:update does not check this itself and
+# would migrate the data on an unsupported server.
+check_database_supported() {
+  local app_ref db_ref db_version output
+  app_changed || return 0
+  app_ref=${REFS[$(service_index "$APP_SERVICE")]}
+  # The image the database will run, so MariaDB may be upgraded in the same run.
+  db_ref=${REFS[$(service_index "$DB_SERVICE")]}
+  if ! db_version=$(docker run --rm --entrypoint sh "$db_ref" -c "$DB_VERSION_SNIPPET") || [[ -z $db_version ]]; then
+    log error database_check_failed "cannot read the database version" image "$db_ref"
+    return 1
+  fi
+  if ! output=$(docker run --rm --entrypoint php "$app_ref" -r "$DB_SUPPORTED_PHP" -- "$db_version" 2>&1); then
+    log error database_unsupported "the new Matomo image does not support this database, nothing was changed" \
+      matomo_image "$app_ref" database_image "$db_ref" database_version "$db_version" output "$output"
+    return 1
+  fi
+}
+
 # Fails when the backup filesystem has less free space than the database
 # holds (an uncompressed logical dump is about that size).
 check_backup_space() {
@@ -372,10 +396,19 @@ start_cron() {
 # Verifies that Matomo answers, runs the expected version and has no pending
 # database migrations.
 verify_app() {
-  local ref expected actual output
-  if ! curl -fsS -o /dev/null --max-time "$HEALTH_TIMEOUT_SECONDS" \
-    --retry "$HEALTH_RETRIES" --retry-all-errors --retry-delay 2 "$HEALTH_URL"; then
-    log error verify_failed "HTTP check failed" url "$HEALTH_URL"
+  local ref expected actual output installed=false
+  local -a curl_check=(curl -fsS -o /dev/null --max-time "$HEALTH_TIMEOUT_SECONDS"
+    --retry "$HEALTH_RETRIES" --retry-all-errors --retry-delay 2)
+  if docker compose exec -T "$APP_SERVICE" sh -c 'grep -qE "^[[:space:]]*\[database\]" /data/config/config.ini.php' 2>/dev/null; then
+    installed=true
+    if ! "${curl_check[@]}" "$HEALTH_URL"; then
+      log error verify_failed "HTTP check failed" url "$HEALTH_URL"
+      return 1
+    fi
+  # Until it is installed, Matomo 6 answers tracking requests with 503, so
+  # HEALTH_URL cannot pass; check that the installer is served instead.
+  elif ! docker compose exec -T "$APP_SERVICE" "${curl_check[@]}" "$INSTALLER_URL"; then
+    log error verify_failed "HTTP check of the installer failed" url "$INSTALLER_URL"
     return 1
   fi
 
@@ -392,7 +425,7 @@ verify_app() {
     return 1
   fi
 
-  if docker compose exec -T "$APP_SERVICE" sh -c 'grep -qE "^[[:space:]]*\[database\]" /data/config/config.ini.php' 2>/dev/null; then
+  if $installed; then
     if ! output=$(docker compose exec -T "$APP_SERVICE" console core:update --yes --no-interaction 2>&1); then
       log error verify_failed "core:update failed" output "$output"
       return 1
@@ -568,6 +601,11 @@ main() {
   fi
 
   PHASE=backup
+  if ! check_database_supported; then
+    restore_tags
+    PHASE=idle
+    exit 2
+  fi
   if app_or_db_changed && ! create_backup; then
     restore_tags
     PHASE=idle

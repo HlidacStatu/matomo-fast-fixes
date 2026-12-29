@@ -28,7 +28,7 @@ setup() {
 
 @test "env_file_value does not shell-parse values" {
   [ "$(env_file_value "$ENV_EXAMPLE" CRON_ARCHIVE)" = "0 * * * *" ]
-  [ "$(env_file_value "$ENV_EXAMPLE" MATOMO_IMAGE)" = "ghcr.io/hlidacstatu/matomo:5" ]
+  [ "$(env_file_value "$ENV_EXAMPLE" MATOMO_IMAGE)" = "ghcr.io/hlidacstatu/matomo:6" ]
   run env_file_value "$ENV_EXAMPLE" NOT_THERE
   [ "$status" -ne 0 ]
 }
@@ -309,6 +309,17 @@ setup() {
 @test "containers_running needs at least one container" {
   run containers_running
   [ "$status" -ne 0 ]
+}
+
+@test "after the migration .env stays on the running Matomo major line" {
+  declare -gA ENV_VALUES=([MATOMO_PUBLISHED_PORT]=8000) FINAL_IMAGES=()
+  OLD_DB_VERSION=10.11.14-MariaDB OLD_PROJECT=matomo OLD_MATOMO_VERSION=5.14.4
+  fill_defaults_from_example
+  [ "${FINAL_IMAGES[MATOMO_IMAGE]}" = ghcr.io/hlidacstatu/matomo:5 ]
+  [ "${FINAL_IMAGES[MARIADB_IMAGE]}" = mariadb:10.11 ]
+  MATOMO_IMAGE_OVERRIDE=reg:5000/m:x
+  fill_defaults_from_example
+  [ "${FINAL_IMAGES[MATOMO_IMAGE]}" = reg:5000/m:x ]
 }
 
 @test "cleanup_new_dir empties a pre-existing NEW_DIR and removes a created one" {

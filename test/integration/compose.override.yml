@@ -6,6 +6,9 @@ services:
   geoip-updater:
     profiles: ["disabled"]
   matomo:
+    healthcheck:
+      # Shorter than in compose.yml: a broken image is detected sooner.
+      interval: 10s
     depends_on: !override
       db:
         condition: service_healthy

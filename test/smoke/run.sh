@@ -25,8 +25,11 @@ docker compose exec -T cron sh -s <services.sh
 
 echo "--- HTTP"
 curl -fsS -o /dev/null -w '%{http_code}\n' --retry 10 --retry-all-errors --retry-delay 2 http://127.0.0.1:8000/
-# Tracker endpoint, the default HEALTH_URL of matomo-update.sh.
-curl -fsS -o /dev/null -w '%{http_code}\n' --retry 10 --retry-all-errors --retry-delay 2 http://127.0.0.1:8000/matomo.php
+# Tracker endpoint, the default HEALTH_URL of matomo-update.sh. Matomo is not
+# installed here: Matomo 5 answers 200, Matomo 6 answers 503, both with this text.
+curl -sS http://127.0.0.1:8000/matomo.php | tee /dev/stderr | grep -q 'Matomo is not installed yet' ||
+  { echo "unexpected answer of the tracker endpoint" >&2; exit 1; }
+echo
 
 echo "--- Matomo version"
 # shellcheck disable=SC2016

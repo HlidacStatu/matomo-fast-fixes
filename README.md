@@ -12,8 +12,8 @@ variables), but rebuilt automatically:
 - **other services** of the stack (MariaDB, Redis, msmtpd, geoip-updater) use
   tags of supported release lines and are pulled by the server update script.
 
-Image: `ghcr.io/hlidacstatu/matomo` with tags `5.14.3`, `5.14`, `5`, `latest`
-and an immutable `5.14.3-<date>.<run>` per build. Servers track `:5`.
+Image: `ghcr.io/hlidacstatu/matomo` with tags `6.0.1`, `6.0`, `6`, `latest`
+and an immutable `6.0.1-<date>.<run>` per build. Servers track `:6`.
 
 ## How it works
 
@@ -22,7 +22,7 @@ GitHub Actions                                   Server (systemd timer, 2x a day
 --------------                                   --------------------------------
 release-check   every 3 h                        matomo-update.sh
   git ls-remote matomo-org/matomo                  docker compose pull
-  newer 5.x.y + tarball + signature?               nothing new -> exit
+  newer 6.x.y + tarball + signature?               nothing new -> exit
   -> bump build.config on a branch                 backup: DB dump + /data/config
   -> build-publish (always)                        stop cron, up --wait, verify
   -> fast-forward main                             (HTTP, version, core:update)
@@ -46,8 +46,10 @@ build-publish
   every rebuild.
 - Pre-releases (`-rc`, `-b`, nightlies) and new major versions are never picked
   up automatically. A new major is announced as a workflow warning; switching
-  is a manual change of `MATOMO_MAJOR`/`MATOMO_VERSION` in `build.config` and of
-  `MATOMO_IMAGE` on the servers.
+  is a manual change of `MATOMO_MAJOR`, `MATOMO_VERSION` and
+  `MATOMO_UPGRADE_FROM_VERSION` in `build.config` and of `MATOMO_IMAGE` on the
+  servers. CI upgrades an installed Matomo of the previous major with data to
+  the candidate, including a rollback (`test/integration/major-upgrade.sh`).
 - Trivy findings are reported in the job summary but do not block publishing.
 
 All build settings live in [`build.config`](build.config). Cron schedules are in
@@ -120,7 +122,7 @@ needed on the servers.
 | new image, verification passes | deployed, old backups/images pruned | 0 |
 | new image, verification fails or run interrupted | rolled back to the previous images, config restored, DB restored if the Matomo version or the schema changed, image ID blocked | 1 |
 | rollback fails | log event `rollback_failed`, backups kept for manual restore | 1 |
-| invalid config / missing tools | nothing happens | 2 |
+| invalid config / missing tools / database too old for the new Matomo | nothing happens | 2 |
 
 Logs are JSON lines in journald and in `LOG_FILE`, e.g.
 `jq 'select(.level != "info")' /var/log/matomo-update/matomo-update.log`.
@@ -144,8 +146,44 @@ always started with `up --pull never`, so a rollback is not undone by a pull
 of a `latest` tag. Blocked images are listed in
 `$STATE_DIR/blocked-images`; delete a line to allow a retry of that image.
 
+### Upgrading to a new Matomo major version
+
+Only one major line is built. The images of the previous one (`:5`) stay in
+GHCR at the last release without further security rebuilds, and the retention
+(`KEEP_PACKAGE_VERSIONS`) eventually deletes them; `docker compose pull`, and
+with it every update of the stack, fails then. Upgrade the servers soon.
+
+Before Matomo 5 -> 6 check:
+
+- **MariaDB 10.6 or newer** (MySQL 8.0). The update script reads the minimum
+  from the new image and refuses an older database with exit code 2 before
+  anything changes (`database_unsupported`). `MARIADB_IMAGE` and
+  `MATOMO_IMAGE` can be raised together, but separate steps are safer: a
+  rollback cannot undo a MariaDB upgrade.
+- **Plugins in `MATOMO_WEB_DIR/plugins`**: Matomo does not load a plugin that
+  does not declare support for 6. Update them afterwards in the Marketplace.
+- **`[General] proxy_host_headers`** in `config.ini.php`: `trusted_hosts` must
+  contain both the public hostname and the one used to reach Matomo, otherwise
+  the login form is replaced by a warning.
+- **`TrackingSpamPrevention`** becomes active and by default ignores headless
+  browsers and traffic from cloud providers, so visit counts may drop (Administration ->
+  General settings).
+
+Then set the new line in the stack's `.env` and start the update (backup,
+`core:update`, verification and automatic rollback as for any update):
+
+```sh
+cd /opt/matomo-fast-fixes && git pull
+# in the stack directory: MATOMO_IMAGE=ghcr.io/hlidacstatu/matomo:6
+systemctl start matomo-update.service && journalctl -u matomo-update -n 50
+```
+
+Matomo is down while it migrates the database. After a rollback `.env` still
+says `:6`, but the containers run the previous version and the failed image is
+skipped until a newer one is published.
+
 **Manual rollback** to a specific build: set `MATOMO_IMAGE` in `.env` to an
-immutable tag (e.g. `ghcr.io/hlidacstatu/matomo:5.14.1-20261021.123.1`),
+immutable tag (e.g. `ghcr.io/hlidacstatu/matomo:6.0.1-20261230.123.1`),
 restore the matching backup from `BACKUP_DIR` if the DB was migrated, then
 `docker compose up -d`.
 
